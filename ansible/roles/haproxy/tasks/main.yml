@@ -1,0 +1,39 @@
+---
+- name: Install HAProxy
+  ansible.builtin.apt:
+    name: [haproxy, socat, openssl]
+    state: present
+- name: Create TLS directory
+  ansible.builtin.file:
+    path: /etc/haproxy/certs
+    state: directory
+    mode: '0700'
+- name: Install local CA signed TLS key and certificate
+  ansible.builtin.copy:
+    content: '{{ vault_server_pem }}'
+    dest: /etc/haproxy/certs/kt6.pem
+    mode: '0600'
+  no_log: true
+  notify: Reload HAProxy
+- name: Install public local CA certificate for verification
+  ansible.builtin.copy:
+    src: '{{ playbook_dir }}/files/lab-ca.crt'
+    dest: /usr/local/share/ca-certificates/kt6-lab-ca.crt
+    mode: '0644'
+- name: Update local trust store
+  ansible.builtin.command: update-ca-certificates
+  changed_when: false
+- name: Install HAProxy configuration after validation
+  ansible.builtin.template:
+    src: haproxy.cfg.j2
+    dest: /etc/haproxy/haproxy.cfg
+    mode: '0644'
+    validate: /usr/sbin/haproxy -c -f %s
+  notify: Reload HAProxy
+- name: Apply HAProxy configuration
+  ansible.builtin.meta: flush_handlers
+- name: Enable HAProxy
+  ansible.builtin.systemd:
+    name: haproxy
+    state: started
+    enabled: true

@@ -1,0 +1,8 @@
+# Create your own secrets using ansible-vault create vault.yml.
+# Never use the example placeholders as actual credentials.
+vault_db_password: REPLACE_WITH_RANDOM_ALPHANUMERIC_AT_LEAST_24_CHARACTERS
+vault_server_pem: |
+  REPLACE_WITH_YOUR_SERVER_PRIVATE_KEY_AND_CA_SIGNED_CERTIFICATE
+vault_ca_private_key: |
+  REPLACE_WITH_YOUR_PRIVATE_LAB_CA_KEY
+

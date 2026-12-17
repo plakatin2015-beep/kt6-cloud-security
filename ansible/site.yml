@@ -1,0 +1,23 @@
+---
+- name: Secure the three Ubuntu nodes
+  hosts: all
+  become: true
+  roles: [hardening]
+
+- name: Configure the local MySQL 8 substitute
+  hosts: loadbalancers
+  become: true
+  vars_files: [vault.yml]
+  roles: [mysql]
+
+- name: Deploy unchanged upstream app with explicit lab endpoints
+  hosts: applications
+  become: true
+  vars_files: [vault.yml]
+  roles: [backend]
+
+- name: Configure TLS and HAProxy
+  hosts: loadbalancers
+  become: true
+  vars_files: [vault.yml]
+  roles: [haproxy]

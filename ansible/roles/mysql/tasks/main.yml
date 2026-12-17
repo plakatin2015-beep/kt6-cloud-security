@@ -1,0 +1,34 @@
+---
+- name: Install MySQL 8 and local Python driver
+  ansible.builtin.apt:
+    name: [mysql-server, python3-pymysql]
+    state: present
+- name: Restrict MySQL listener and memory
+  ansible.builtin.template:
+    src: mysqld-lab.cnf.j2
+    dest: /etc/mysql/mysql.conf.d/zz-kt6.cnf
+    mode: '0644'
+  notify: Restart MySQL
+- name: Apply listener before setting accounts
+  ansible.builtin.meta: flush_handlers
+- name: Enable MySQL
+  ansible.builtin.systemd:
+    name: mysql
+    state: started
+    enabled: true
+- name: Check effective MySQL settings after all configuration includes
+  ansible.builtin.command: mysql -NBe "SELECT @@bind_address, @@innodb_buffer_pool_size, @@max_connections"
+  register: mysql_effective
+  changed_when: false
+  failed_when: "mysql_effective.stdout.split() != ['192.168.204.86', '134217728', '30']"
+- name: Copy database configuration utility
+  ansible.builtin.copy:
+    src: configure_mysql.py
+    dest: /root/kt6-configure-mysql.py
+    mode: '0700'
+- name: Create per-IP read-only accounts using vaulted password
+  ansible.builtin.command: python3 /root/kt6-configure-mysql.py
+  environment:
+    KT6_DB_PASSWORD: '{{ vault_db_password }}'
+  no_log: true
+  changed_when: false

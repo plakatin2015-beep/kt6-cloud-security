@@ -1,0 +1,68 @@
+---
+- name: Create unprivileged application user
+  ansible.builtin.user:
+    name: webapp
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+- name: Create application directories
+  ansible.builtin.file:
+    path: /opt/kt6-webapp
+    state: directory
+    mode: '0755'
+- name: Check out the exact upstream revision
+  ansible.builtin.git:
+    repo: https://github.com/mmumshad/simple-webapp-flask.git
+    dest: /opt/kt6-webapp/source
+    version: 9cbf47d743437b09750fcb16548a382d2a3e37c1
+    force: false
+  notify: Restart application
+- name: Install separate lab WSGI extension
+  ansible.builtin.copy:
+    src: wsgi.py
+    dest: /opt/kt6-webapp/source/wsgi.py
+    mode: '0644'
+  notify: Restart application
+- name: Copy pinned Python requirements
+  ansible.builtin.copy:
+    src: '{{ playbook_dir }}/requirements-app.txt'
+    dest: /opt/kt6-webapp/requirements.txt
+    mode: '0644'
+  notify: Restart application
+- name: Install application into a virtual environment
+  ansible.builtin.pip:
+    requirements: /opt/kt6-webapp/requirements.txt
+    virtualenv: /opt/kt6-webapp/venv
+    virtualenv_command: python3 -m venv
+  notify: Restart application
+- name: Write application credentials from Vault
+  ansible.builtin.template:
+    src: webapp.env.j2
+    dest: /etc/kt6-webapp.env
+    owner: root
+    group: webapp
+    mode: '0640'
+  no_log: true
+  notify: Restart application
+- name: Install restricted systemd unit
+  ansible.builtin.template:
+    src: webapp.service.j2
+    dest: /etc/systemd/system/kt6-webapp.service
+    mode: '0644'
+  notify: Restart application
+- name: Apply application changes
+  ansible.builtin.meta: flush_handlers
+- name: Enable application
+  ansible.builtin.systemd:
+    name: kt6-webapp
+    state: started
+    enabled: true
+    daemon_reload: true
+- name: Verify the new HTTP listener locally
+  ansible.builtin.uri:
+    url: http://127.0.0.1/healthz
+    status_code: 200
+  register: health
+  retries: 10
+  delay: 2
+  until: health.status == 200

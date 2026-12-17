@@ -1,0 +1,7 @@
+---
+- name: Restart application
+  ansible.builtin.systemd:
+    name: kt6-webapp
+    state: restarted
+    enabled: true
+    daemon_reload: true

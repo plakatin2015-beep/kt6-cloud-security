@@ -1,0 +1,94 @@
+---
+- name: Inspect guest swap file
+  ansible.builtin.stat:
+    path: /swapfile
+  register: swap_file
+- name: Allocate small guest swap before package installation
+  ansible.builtin.command: 'fallocate -l {{ 1024 if inventory_hostname in groups["loadbalancers"] else 512 }}M /swapfile'
+  when: not swap_file.stat.exists
+- name: Restrict swap file permissions
+  ansible.builtin.file:
+    path: /swapfile
+    owner: root
+    group: root
+    mode: '0600'
+- name: Initialize new swap file
+  ansible.builtin.command: mkswap /swapfile
+  when: not swap_file.stat.exists
+- name: Enable swap when the guest has none
+  ansible.builtin.command: swapon /swapfile
+  when: ansible_swaptotal_mb | int == 0
+- name: Retain swap activation after reboot
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    line: /swapfile none swap sw 0 0
+    state: present
+- name: Install baseline tools
+  ansible.builtin.apt:
+    name: [ufw, fail2ban, curl, ca-certificates, python3, python3-venv, git]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+- name: Disable SSH passwords and root login
+  ansible.builtin.template:
+    src: sshd-lab.conf.j2
+    dest: /etc/ssh/sshd_config.d/00-kt6.conf
+    mode: '0644'
+  notify: Reload SSH
+- name: Validate effective SSH configuration
+  ansible.builtin.command: /usr/sbin/sshd -t
+  changed_when: false
+- name: Configure fail2ban SSH protection
+  ansible.builtin.template:
+    src: fail2ban.local.j2
+    dest: /etc/fail2ban/jail.d/kt6.local
+    mode: '0644'
+  notify: Restart fail2ban
+- name: Allow SSH only from Windows host and Ansible LB
+  ansible.builtin.command: 'ufw allow from {{ item }} to any port 22 proto tcp'
+  loop: ['192.168.204.1', '192.168.204.86']
+  register: ssh_rule
+  changed_when: "'Skipping' not in ssh_rule.stdout"
+- name: Set incoming default deny
+  ansible.builtin.command: ufw default deny incoming
+  changed_when: false
+- name: Set outgoing default allow
+  ansible.builtin.command: ufw default allow outgoing
+  changed_when: false
+- name: Permit public HTTP and HTTPS on LB
+  ansible.builtin.command: 'ufw allow {{ item }}/tcp'
+  loop: [80, 443]
+  when: inventory_hostname in groups['loadbalancers']
+  register: public_rule
+  changed_when: "'Skipping' not in public_rule.stdout"
+- name: Permit application HTTP only from LB
+  ansible.builtin.command: ufw allow from 192.168.204.86 to any port 80 proto tcp
+  when: inventory_hostname in groups['applications']
+  register: app_rule
+  changed_when: "'Skipping' not in app_rule.stdout"
+- name: Permit MySQL only from application IPs
+  ansible.builtin.command: 'ufw allow from {{ item }} to any port 3306 proto tcp'
+  loop: ['192.168.204.87', '192.168.204.88']
+  when: inventory_hostname in groups['loadbalancers']
+  register: mysql_rule
+  changed_when: "'Skipping' not in mysql_rule.stdout"
+- name: Read current firewall activation state
+  ansible.builtin.command: ufw status
+  register: ufw_current
+  changed_when: false
+- name: Enable the firewall without retaining the activating SSH channel
+  ansible.builtin.command: ufw --force enable
+  async: 30
+  poll: 0
+  when: "'Status: active' not in ufw_current.stdout"
+  changed_when: false
+- name: Wait for application SSH after firewall activation
+  ansible.builtin.wait_for_connection:
+    delay: 2
+    timeout: 90
+  when: inventory_hostname in groups['applications']
+- name: Enable fail2ban
+  ansible.builtin.systemd:
+    name: fail2ban
+    state: started
+    enabled: true

@@ -1,0 +1,3 @@
+python_exe = "F:/tools/python/python.exe"
+ssh_private_key_file = "F:/Your-Lab/private/lab_ed25519"
+ssh_known_hosts_file = "F:/Your-Lab/private/known_hosts"
